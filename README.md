@@ -30,6 +30,7 @@ How it works and what each mechanism guarantees: **[docs/ARCHITECTURE.md](docs/A
 fresh machine to swarm flying over Lagos: **[docs/SETUP_UBUNTU_24.04.md](docs/SETUP_UBUNTU_24.04.md)** ·
 start it and test every mission, step by step: **[docs/RUNBOOK.md](docs/RUNBOOK.md)** ·
 drones, radios, launch sites: **[docs/HARDWARE.md](docs/HARDWARE.md)**.
+Hardware phase: **[docs/STATUS.md](docs/STATUS.md)** (where we are), **[docs/COMPANION_SETUP.md](docs/COMPANION_SETUP.md)** (set up the boards), **[docs/HARDWARE_WALKTHROUGH.md](docs/HARDWARE_WALKTHROUGH.md)** (the first flight test).
 
 Exhibition: `scripts/demo.sh <area>` runs the patrol → intrusion → target identified → chase → home story
 in rounds, one key press each; `--inspect` runs a precision structure-approach story instead
