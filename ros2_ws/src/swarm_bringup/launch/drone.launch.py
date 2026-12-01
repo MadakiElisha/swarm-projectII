@@ -1,7 +1,9 @@
 """ONE drone: what runs on each drone's companion computer (or one container).
 
     ros2 launch swarm_bringup drone.launch.py drone_id:=3 backend:=mavlink \
-        mavlink_url:=serial:///dev/ttyTHS1:921600
+        mavlink_url:=/dev/swarm-fc:921600
+
+(/dev/swarm-fc is the USB-to-serial adapter, see docs/COMPANION_SETUP.md.)
 
 On real hardware keep link_emulation:=false - the mesh radio decides who
 hears whom.
