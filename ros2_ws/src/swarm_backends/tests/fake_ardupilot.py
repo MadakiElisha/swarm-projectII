@@ -1,4 +1,4 @@
-"""A tiny fake ArduCopter speaking real MAVLink over UDP, for backend tests.
+"""A tiny fake ArduCopter speaking real MAVLink over UDP or a serial line, for backend tests.
 
 It answers COMMAND_LONG with COMMAND_ACK, honours mode changes, arming and
 takeoff, and streams HEARTBEAT / GLOBAL_POSITION_INT / SYS_STATUS. It can
@@ -14,9 +14,13 @@ MODES = {"STABILIZE": 0, "GUIDED": 4, "LOITER": 5, "RTL": 6, "LAND": 9, "BRAKE":
 
 
 class FakeArduCopter:
-    def __init__(self, port: int):
-        self.c = mavutil.mavlink_connection(f"udpout:127.0.0.1:{port}", source_system=1,
-                                            source_component=1)
+    def __init__(self, port: int = None, serial_path: str = None, baud: int = 921600):
+        if serial_path:                       # the far end of a (virtual) serial cable
+            self.c = mavutil.mavlink_connection(serial_path, baud=baud, source_system=1,
+                                                source_component=1)
+        else:
+            self.c = mavutil.mavlink_connection(f"udpout:127.0.0.1:{port}", source_system=1,
+                                                source_component=1)
         self.mode = MODES["STABILIZE"]
         self.armed = False
         self.alt = 0.0

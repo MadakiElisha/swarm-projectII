@@ -46,6 +46,36 @@ VEL_MASK = 0b0000_1101_1100_0111            # use vx, vy, vz only
 VEL_YAW_MASK = 0b0000_1001_1100_0111        # vx, vy, vz + yaw
 POS_MASK = 0b0000_1101_1111_1000            # use lat, lon, alt only
 
+DEFAULT_SERIAL_BAUD = 921600                # SERIALx_BAUD 921 on the flight controller
+_NETWORK_PREFIXES = ("tcp:", "tcpin:", "udp:", "udpin:", "udpout:", "udpbcast:", "mcast:",
+                     "uds:", "unix:", "ws:", "wss:", "wsserver:")
+
+
+def parse_mavlink_url(url: str):
+    """Split a MAVLink address into (device, baud).
+
+    pymavlink treats ANY address containing ':' that has no known prefix as a UDP socket,
+    so a serial port must be passed as a bare path plus a separate baud rate. Accepted:
+        serial:///dev/ttyUSB0:921600   serial:/dev/ttyUSB0:921600   serial:/dev/ttyUSB0
+        /dev/swarm-fc:921600           /dev/swarm-fc,921600         /dev/swarm-fc
+    Network addresses (tcp:, udpin:, ...) are returned unchanged with baud None.
+    """
+    u = url.strip()
+    if u.lower().startswith(_NETWORK_PREFIXES):
+        return u, None
+    if u.lower().startswith("serial:"):
+        u = u[len("serial:"):]
+        while u.startswith("//"):
+            u = u[1:]
+    if not (u.startswith("/dev/") or u.upper().startswith("COM")):
+        return url.strip(), None          # a file, a log, or something pymavlink knows
+    for sep in (":", ","):
+        if sep in u:
+            dev, _, b = u.rpartition(sep)
+            if b.isdigit():
+                return dev, int(b)
+    return u, DEFAULT_SERIAL_BAUD
+
 
 class MavlinkBackend(VehicleAdapter):
     def __init__(self, url: str, source_system: int = 255, ack_timeout_s: float = 1.5,
@@ -70,9 +100,11 @@ class MavlinkBackend(VehicleAdapter):
 
     # ---------------------------------------------------------------- links
     def _connect(self):
-        nc = mavutil.mavlink_connection(self.url, source_system=self.source_system,
+        device, baud = parse_mavlink_url(self.url)
+        kw = {"baud": baud} if baud else {}
+        nc = mavutil.mavlink_connection(device, source_system=self.source_system,
                                         source_component=M.MAV_COMP_ID_MISSIONPLANNER,
-                                        autoreconnect=True)
+                                        autoreconnect=True, **kw)
         hb = nc.wait_heartbeat(timeout=self.connect_timeout_s)
         if hb is None:
             nc.close()

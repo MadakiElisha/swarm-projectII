@@ -18,15 +18,19 @@ one line in `fleet.yaml`.
 | C2 failsafe | separate 868/915 MHz telemetry or RC link to each FC | operator RTL/E-STOP even if the mesh dies |
 | time | GPS time into the companion via `gpsd` + `chrony` | brains compare timestamps (task age, ring rotation clock): keep clocks within ~100 ms |
 
-Wiring: FC TELEM2 ↔ companion UART (`SERIAL2_PROTOCOL 2`, `SERIAL2_BAUD 921`),
-then `mavlink_url: serial:///dev/ttyTHS1:921600` (Jetson) or `/dev/ttyAMA0` (Pi).
+Wiring: a free FC UART (on the DAKEFPV F405: UART5 or UART6, `SERIALn_PROTOCOL 2`,
+`SERIALn_BAUD 921`) ↔ a **3.3 V USB-to-serial adapter** on the companion, named `/dev/swarm-fc`
+by `scripts/hw/fc_link.sh`; then `mavlink_url: /dev/swarm-fc:921600`. An adapter rather than the
+boards' own UART pins: the Orin Nano's 40-pin UART is reported not to transmit on JetPack 7
+(L4T r39.2), and the Pi 5's GPIO14/15 UART is reported unreliable under Ubuntu 24.04.
+Companion set-up, step by step with checks: **[COMPANION_SETUP.md](COMPANION_SETUP.md)**.
 
 ArduPilot parameters to set per drone (beyond a normal tune):
 
 | param | value |
 |---|---|
 | `SYSID_THISMAV` | the drone's `id` in fleet.yaml |
-| `RTL_ALT` | staggered like the brain's altitude layers: 3000 + 600·((id−1) mod 5) cm; with more than 5 drones raise `motion.layers` so no two share an RTL height |
+| `RTL_ALT` | start value only: `vehicle_manager` sets it at take-off (staggered by layer) and then keeps it 15 m above the tallest building on the straight line home, every 2 s in flight. Leave `RTL_CONE_SLOPE` at its default |
 | `FENCE_ENABLE`, `FENCE_RADIUS`, `FENCE_ALT_MAX` | slightly *outside* the swarm geofence (FC is the backstop) |
 | `BATT_*`, `BATT_FS_LOW_ACT=2` (RTL), `BATT_FS_CRT_ACT=1` (LAND) | ArduPilot's own failsafes stay on underneath the swarm FSM |
 | `FS_GCS_ENABLE` | 0 for the MAVLink link to the companion (the swarm FSM owns that watchdog); keep RC/C2 failsafe on |
@@ -37,7 +41,7 @@ On the companion:
 
 ```bash
 ros2 launch swarm_bringup drone.launch.py drone_id:=3 backend:=mavlink \
-     mavlink_url:=serial:///dev/ttyTHS1:921600 link_emulation:=false
+     mavlink_url:=/dev/swarm-fc:921600 link_emulation:=false
 # camera driver -> /swarm/D3/camera/image (e.g. v4l2_camera / gscam), then:
 ros2 run swarm_perception camera_compressor --ros-args -p drone_label:=D3 -p max_hz:=5.0
 ros2 run swarm_perception perception_node --ros-args -p drone_label:=D3 \

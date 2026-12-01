@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest pyyaml pymavlink flake8 matplotlib
+      - run: pip install pytest pyyaml pymavlink pyserial flake8 matplotlib
       - name: lint
         run: flake8 ros2_ws/src scripts perception
       - name: unit + scenario tests (CBBA, CRDTs, FSM, ORCA, MAVLink backend vs fake autopilot, 9 swarm scenarios)
@@ -40,10 +40,10 @@ jobs:
         run: |
           set -x
           apt-get update
-          apt-get install -y --no-install-recommends python3-pip python3-yaml python3-matplotlib python3-lxml
+          apt-get install -y --no-install-recommends python3-pip python3-yaml python3-matplotlib python3-lxml python3-serial
           pip3 install --break-system-packages --ignore-installed --no-deps pymavlink
           pip3 install --break-system-packages --ignore-installed fastcrc || true
-          python3 -c "import pymavlink.mavutil, yaml; print('deps ok')"
+          python3 -c "import pymavlink.mavutil, yaml, serial; print('deps ok')"
       - name: colcon build
         shell: bash
         run: |

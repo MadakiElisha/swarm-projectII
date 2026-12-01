@@ -291,9 +291,10 @@ SW.UI.prototype.renderRoster = function () {
     // a latch is the safety controller holding the mission layer off. The swarm's own
     // "land on my pad" / "fly home" is routine; the operator's RTL is deliberate; the rest
     // (geofence, critical battery, lost brain) are real failsafes
-    var lt = smp.latch || '', routine = /^brain (LAND|RTB)$/.test(lt);
+    // 'pilot': a safety pilot took over on the RC transmitter - the swarm sends it nothing
+    var lt = smp.latch || '', routine = /^brain (LAND|RTB)$/.test(lt) || lt === 'pilot';
     var ph = !ok ? 'LOST' : !lt ? (b.ph || '—') : lt === 'brain LAND' ? 'LANDING' : lt === 'brain RTB' ? 'RTB' :
-             /^operator/.test(lt) ? 'OPERATOR' : 'FAILSAFE';
+             lt === 'pilot' ? 'PILOT' : /^operator/.test(lt) ? 'OPERATOR' : 'FAILSAFE';
     var batt = Math.max(0, smp.batt), margin = s.homeMargin(d, smp);
     var reserveAt = margin == null ? (e.reserve_pct || 20) : batt - margin;   // battery needed to get home
     var bc = batt > 50 ? '#34d399' : batt > 25 ? '#fbbf24' : '#f87171';

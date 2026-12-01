@@ -114,6 +114,14 @@ modelled) learns 4.0× on every drone, and no drone ever needs the failsafe.
 4. **Brain watchdog**: setpoints stale for 1.5 s means HOLD; stale for 10 s means RTL.
 5. **Mission setpoints**: obeyed only when nothing above applies.
 
+**Above all of these, the safety pilot.** Once the autopilot has confirmed the mode the FSM
+asked for, any switch into a mode the FSM never commands (STABILIZE, ALT_HOLD, LOITER, POSHOLD,
+ACRO …) can only come from the RC transmitter. The FSM enters `PILOT` and sends nothing at all:
+no mode changes, no failsafe RTL, and operator commands are refused. The brain releases its work
+(another drone takes the slot). The pilot hands back by switching to GUIDED; a drone the pilot
+landed stays down until an operator RESUME. The autopilot's own failsafes (RC/battery/fence RTL,
+RTL→LAND) are followed, never fought.
+
 This fixes the old bug where the mission loop re-sent GUIDED gotos and
 silently cancelled RTL. The autopilot keeps its own failsafes (RC, GCS
 link, battery) underneath. `vehicle_manager` also staggers `RTL_ALT` per

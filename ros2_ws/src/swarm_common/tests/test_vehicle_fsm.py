@@ -135,3 +135,88 @@ def test_never_arms_gives_up_after_prearm_timeout():
         if k > 0 and f.state == GROUND:
             break
     assert f.state == GROUND and any("never armed" in e for e in f.events)
+
+
+# ---------------------------------------------------------------- the safety pilot outranks the swarm
+def test_pilot_takeover_in_guided_silences_the_companion():
+    from swarm_common.vehicle_fsm import PILOT
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)                   # autopilot confirmed GUIDED
+    acts = f.tick(_obs(11.0, mode="HOLD"), 11.0)              # pilot flicks to LOITER
+    assert f.state == PILOT and f.latch == "pilot" and acts == []
+    for k in range(40):                                       # brain keeps asking; battery critical; fence
+        t = 11.1 + k * 0.5
+        f.on_setpoint(Setpoint(t, SP_VEL, 5, 5, alt=30), t)
+        acts = f.tick(_obs(t, mode="STABILIZE", batt=5.0, x=99999.0), t)
+        assert acts == [], acts
+    assert f.state == PILOT
+    assert f.on_operator("RTL", 40.0) == [] and f.state == PILOT   # GCS commands refused too
+
+
+def test_pilot_takeover_during_rtl_is_not_fought():
+    from swarm_common.vehicle_fsm import PILOT
+    f = _airborne_guided()
+    f.on_operator("RTL", 12.0)
+    f.tick(_obs(12.5, mode="RTL"), 12.5)                      # RTL confirmed
+    acts = f.tick(_obs(13.0, mode="STABILIZE"), 13.0)         # pilot takes it back
+    assert f.state == PILOT and acts == []
+    acts = f.tick(_obs(20.0, mode="STABILIZE"), 20.0)         # well past resend_s: still nothing
+    assert acts == []
+
+
+def test_pilot_hands_back_with_guided_and_the_swarm_resumes():
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)
+    f.tick(_obs(11.0, mode="HOLD"), 11.0)
+    f.tick(_obs(15.0, mode="GUIDED"), 15.0)                   # pilot switches to GUIDED
+    assert f.state == HOLD and f.latch is None
+    f.on_setpoint(Setpoint(15.1, SP_VEL, 2, 0, alt=30), 15.1)
+    acts = f.tick(_obs(15.1, mode="GUIDED"), 15.1)
+    assert f.state == GUIDED and acts[0].kind == "velocity"
+
+
+def test_pilot_landing_stays_grounded_until_resume():
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)
+    f.tick(_obs(11.0, mode="STABILIZE"), 11.0)
+    f.tick(_obs(30.0, alt=0.0, armed=False, mode="STABILIZE"), 30.0)
+    assert f.state == GROUND and f.latch == "pilot"
+    f.on_setpoint(Setpoint(31.0, SP_VEL, 1, 0, alt=30), 31.0)
+    f.tick(_obs(31.0, alt=0.0, armed=False, mode="STABILIZE"), 31.0)
+    assert f.state == GROUND                                  # no automatic take-off
+    f.on_operator("RESUME", 32.0, _obs(32.0, alt=0.0, armed=False))
+    f.on_setpoint(Setpoint(32.1, SP_VEL, 1, 0, alt=30), 32.1)
+    f.tick(_obs(32.1, alt=0.0, armed=False, mode="STABILIZE"), 32.1)
+    assert f.state == TAKEOFF
+
+
+def test_autopilot_failsafe_rtl_is_followed_not_fought():
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)
+    acts = f.tick(_obs(11.0, mode="RTL"), 11.0)               # RC/battery failsafe on the FC
+    assert f.state == RTL and f.latch == "autopilot RTL" and acts == []
+    acts = f.tick(_obs(20.0, mode="LAND"), 20.0)              # FC escalates RTL -> LAND
+    from swarm_common.vehicle_fsm import LAND
+    assert f.state == LAND and acts == []
+    acts = f.tick(_obs(30.0, mode="LAND"), 30.0)
+    assert acts == []
+
+
+def test_pilot_switch_while_our_rtl_is_still_pending_wins():
+    from swarm_common.vehicle_fsm import PILOT
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)
+    f.on_operator("RTL", 12.0)
+    f.tick(_obs(12.1, mode="GUIDED"), 12.1)                   # RTL not applied yet ...
+    acts = f.tick(_obs(12.2, mode="STABILIZE"), 12.2)         # ... and the pilot flips the switch
+    assert f.state == PILOT and acts == []
+    assert f.tick(_obs(20.0, mode="STABILIZE"), 20.0) == []   # no RTL re-sent over the pilot
+
+
+def test_rtl_still_resent_while_the_mode_simply_has_not_changed():
+    f = _airborne_guided()
+    f.tick(_obs(10.5, mode="GUIDED"), 10.5)
+    f.on_operator("RTL", 12.0)
+    for t in (13.0, 14.0, 16.0):
+        acts = f.tick(_obs(t, mode="GUIDED"), t)              # FC slow to switch: not a pilot
+    assert f.state == RTL and [a.kind for a in acts] == ["rtl"]
