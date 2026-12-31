@@ -349,7 +349,8 @@ def c_network(env):
     have = [ip for _, ip in ips]
     if HOME:
         rec("network", "connected", "PASS" if ips else "FAIL",
-            ", ".join(f"{i}={a}" for i, a in ips) or "no address", "join a Wi-Fi network (Pi guide step 3, Jetson guide step 5)")
+            ", ".join(f"{i}={a}" for i, a in ips) or "no address",
+            "join a Wi-Fi network (Pi guide step 3, Jetson guide step 5)")
         rc, out = sh(["ping", "-c", "3", "-W", "2", "1.1.1.1"], timeout=10)
         rec("network", "internet", "PASS" if rc == 0 else "WARN", "reachable" if rc == 0 else "not reachable",
             "the install needs internet; the checks after it do not")
