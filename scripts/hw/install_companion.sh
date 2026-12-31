@@ -79,7 +79,7 @@ fi
 step "2. system packages"
 sudo apt-get install -y --no-install-recommends \
   python3-yaml python3-numpy python3-serial python3-lxml python3-pip python3-dev build-essential \
-  chrony git tmux htop iperf3 picocom iw iproute2 iputils-ping avahi-daemon
+  chrony git tmux htop iperf3 picocom iw iproute2 iputils-ping avahi-daemon pciutils
 ok "python3-serial (pyserial) is required: pymavlink cannot open a serial port without it"
 
 # ------------------------------------------------------------------ 3. pymavlink

@@ -2,6 +2,9 @@
 """Check that THIS onboard computer is set up correctly to run one drone's swarm software.
 
     python3 scripts/hw/check_companion.py               # everything that needs no extra wiring
+    python3 scripts/hw/check_companion.py --home        # set up away from the swarm Wi-Fi (at home):
+                                                        # swarm-network checks are skipped, not failed
+    python3 scripts/hw/check_companion.py --soak 10     # + 10-minute heat test under load
     python3 scripts/hw/check_companion.py --loopback    # + serial loopback (jumper TX<->RX on the adapter)
     python3 scripts/hw/check_companion.py --fc          # + talk to the flight controller (adapter wired to it)
     python3 scripts/hw/check_companion.py --beacon 60   # network test: announce this board on ROS for 60 s
@@ -26,6 +29,8 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RESULTS = []
+HOME = False        # --home: not on the swarm network yet
+NO_HAT = False      # --no-hat
 COL = {"PASS": "\033[1;32m", "WARN": "\033[1;33m", "FAIL": "\033[1;31m", "SKIP": "\033[2m", "INFO": "\033[1;36m"}
 
 
@@ -111,6 +116,7 @@ def c_system():
         rc, out = sh(["sudo", "-n", "rpi-eeprom-update"])
         rec("system", "bootloader EEPROM", "INFO",
             out.splitlines()[0] if rc in (0, 1) and out else "not readable (needs sudo)")
+        c_ai_hat()
     else:
         rec("system", "board", "WARN", model or "unknown", "expected a Jetson Orin Nano or a Raspberry Pi 5")
     st = shutil.disk_usage("/")
@@ -132,6 +138,22 @@ def c_system():
         t = max(temps)
         rec("system", "temperature", "PASS" if t < 70 else ("WARN" if t < 80 else "FAIL"), f"{t:.0f} C hottest zone",
             "add cooling (fan/heatsink): it will throttle in the sun")
+
+
+def c_ai_hat():
+    """Raspberry Pi AI HAT+ (Hailo-8): is the chip visible on PCIe? Needs no Hailo software."""
+    if NO_HAT:
+        rec("system", "AI HAT+ (Hailo-8)", "SKIP", "--no-hat")
+        return
+    if not shutil.which("lspci"):
+        rec("system", "AI HAT+ (Hailo-8)", "FAIL", "'lspci' missing", "sudo apt install pciutils")
+        return
+    rc, out = sh(["lspci"])
+    line = next((x for x in out.splitlines() if "hailo" in x.lower()), "")
+    rec("system", "AI HAT+ (Hailo-8)", "PASS" if line else "FAIL",
+        line.split(": ", 1)[-1] if line else "no Hailo device on PCIe",
+        "power off; re-seat the ribbon cable at both ends (contacts the right way, clips closed); "
+        "if still missing add 'dtparam=pciex1' to /boot/firmware/config.txt and reboot (guide step P5)")
 
 
 def c_identity(env):
@@ -158,10 +180,14 @@ def c_time(env):
     gcs = env.get("SWARM_GCS_IP", "")
     synced = leap and leap.group(1).strip() == "Normal"
     rec("time", "clock synchronised", "PASS" if synced else "FAIL", leap.group(1).strip() if leap else "?",
-        "is the GCS laptop's chrony server running? (scripts/hw/gcs_setup.sh) - chronyc sources -v")
+        "at home: does this board have internet? On the swarm network: is the GCS laptop's chrony "
+        "server running? (scripts/hw/gcs_setup.sh) - chronyc sources -v")
     r = ref.group(1) if ref else "?"
-    rec("time", "time source is the GCS", "PASS" if gcs and r == gcs else "WARN", f"source {r} (GCS {gcs or '?'})",
-        "fine with internet on the bench; in the field the GCS laptop must be the source")
+    if HOME:
+        rec("time", "time source is the GCS", "SKIP", f"--home (source now: {r})")
+    else:
+        rec("time", "time source is the GCS", "PASS" if gcs and r == gcs else "WARN", f"source {r} (GCS {gcs or '?'})",
+            "fine with internet on the bench; in the field the GCS laptop must be the source")
     if off:
         o = float(off.group(1)) * 1000
         rec("time", "clock offset", "PASS" if o < 50 else ("WARN" if o < 200 else "FAIL"), f"{o:.1f} ms",
@@ -241,9 +267,65 @@ def c_logic(skip):
         return
     total = sum(v[1] for v in res.values())
     for n, (ok, secs) in res.items():
-        rec("logic", n, "PASS" if ok else "FAIL", f"{secs:.1f} s", "a scenario failed on this board - send me the report")
+        rec("logic", n, "PASS" if ok else "FAIL", f"{secs:.1f} s",
+            "a scenario failed on this board - send me the report")
     rec("logic", "speed", "PASS" if total < 60 else "WARN", f"{total:.1f} s for all three (a PC takes ~5 s)",
         "slow board: check the power mode (Jetson: nvpmodel) and throttling")
+
+
+def _temps():
+    t = []
+    for z in glob.glob("/sys/class/thermal/thermal_zone*/temp"):
+        try:
+            t.append(int(open(z).read()) / 1000.0)
+        except (OSError, ValueError):
+            pass
+    return max(t) if t else None
+
+
+def c_soak(minutes):
+    """Heat test: keep every CPU core busy (swarm scenarios + spin) and watch temperature/throttling."""
+    print(f"\n[heat test: {minutes:g} min under full load]")
+    env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "ros2_ws", "src", "swarm_common")
+               + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    loop = ("from swarm_common.sim.scenarios import ALL\n"
+            "while True:\n    ALL['perimeter']()\n")
+    spin = "while True:\n    sum(i * i for i in range(100000))\n"
+    n = os.cpu_count() or 4
+    procs = [subprocess.Popen([sys.executable, "-c", loop if i == 0 else spin], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for i in range(n)]
+    t0, peak, start, samples = time.time(), 0.0, _temps(), 0
+    try:
+        while time.time() - t0 < minutes * 60:
+            time.sleep(5)
+            t = _temps()
+            if t is not None:
+                peak, samples = max(peak, t), samples + 1
+            el = time.time() - t0
+            now = t if t is not None else 0.0
+            print(f"\r  {el / 60:4.1f} / {minutes:g} min   now {now:5.1f} C   peak {peak:5.1f} C", end="", flush=True)
+            if procs[0].poll() is not None:
+                break
+    finally:
+        crashed = procs[0].poll()
+        for p in procs:
+            p.kill()
+        print()
+    if crashed is not None:
+        rec("soak", "swarm logic under load", "FAIL", f"stopped by itself (code {crashed})", "send me this report")
+    else:
+        rec("soak", "swarm logic under load", "PASS", "ran the whole time")
+    if not samples:
+        rec("soak", "temperature", "SKIP", "no temperature sensor readable")
+    else:
+        rec("soak", "peak temperature", "PASS" if peak < 80 else ("WARN" if peak < 85 else "FAIL"),
+            f"{start or 0:.0f} C -> peak {peak:.0f} C over {minutes:g} min, all {n} cores busy",
+            "improve cooling: Pi 5 needs the Active Cooler; Orin: fan connected and spinning")
+    rc, out = sh(["vcgencmd", "get_throttled"])
+    if rc == 0 and "throttled=" in out:
+        v = int(out.split("=")[1], 16)
+        rec("soak", "no throttling (Pi)", "PASS" if v == 0 else "FAIL", out.split("=")[1],
+            "0x...1/0x...10000: under-voltage (supply); 0x...4/0x...40000: throttled (heat or supply)")
 
 
 def _iface_ips():
@@ -265,9 +347,16 @@ def c_network(env):
     ips = _iface_ips()
     want = env.get("SWARM_SELF_IP", "")
     have = [ip for _, ip in ips]
+    if HOME:
+        rec("network", "connected", "PASS" if ips else "FAIL",
+            ", ".join(f"{i}={a}" for i, a in ips) or "no address", "join a Wi-Fi network (guide step P3 / J5)")
+        rc, out = sh(["ping", "-c", "3", "-W", "2", "1.1.1.1"], timeout=10)
+        rec("network", "internet", "PASS" if rc == 0 else "WARN", "reachable" if rc == 0 else "not reachable",
+            "the install needs internet; the checks after it do not")
     rec("network", "this board's address", "PASS" if want and want in have else "FAIL",
         f"have {', '.join(f'{i}={a}' for i, a in ips) or 'none'}; plan {want or '?'}",
-        "reserve the planned address for this board's MAC in the router's DHCP settings")
+        "reserve the planned address for this board's MAC in the router's DHCP settings") if not HOME else \
+        rec("network", "this board's address", "SKIP", f"--home (swarm plan: {want or '?'})")
     rc, out = sh(["iw", "dev"])
     wl = re.findall(r"Interface\s+(\S+)", out) if rc == 0 else []
     for w in wl:
@@ -277,7 +366,7 @@ def c_network(env):
             "sudo systemctl restart swarm-wifi-nopowersave (power save adds latency spikes)")
     gcs = env.get("SWARM_GCS_IP", "")
     peers = [p for p in env.get("ROS_STATIC_PEERS", "").split(";") if p]
-    for p in peers:
+    for p in ([] if HOME else peers):
         rc, out = sh(["ping", "-c", "5", "-i", "0.2", "-W", "1", p], timeout=10)
         loss = re.search(r"(\d+)% packet loss", out)
         rtt = re.search(r"= [\d.]+/([\d.]+)/([\d.]+)/", out)
@@ -421,7 +510,13 @@ def main():
     ap.add_argument("--baud", type=int, default=921600)
     ap.add_argument("--no-sim", action="store_true", help="skip the swarm-logic scenarios")
     ap.add_argument("--beacon", type=float, metavar="SECONDS", help="network test mode (see check_swarm_net.py)")
+    ap.add_argument("--home", action="store_true",
+                    help="set up away from the swarm network: skip the swarm address/GCS/peer checks")
+    ap.add_argument("--no-hat", action="store_true", help="Pi without the AI HAT+: skip the Hailo check")
+    ap.add_argument("--soak", type=float, metavar="MINUTES", help="heat test under full load (e.g. 10)")
     a = ap.parse_args()
+    global HOME, NO_HAT
+    HOME, NO_HAT = a.home, a.no_hat
     if a.beacon:
         return beacon(a.beacon)
     env = drone_env()
@@ -435,6 +530,8 @@ def main():
     c_logic(a.no_sim)
     c_network(env)
     c_fc_link(a, env)
+    if a.soak:
+        c_soak(a.soak)
     n = {s: sum(1 for r in RESULTS if r["status"] == s) for s in ("PASS", "WARN", "FAIL", "SKIP")}
     print(f"\nsummary: {n['PASS']} pass, {n['WARN']} warn, {n['FAIL']} fail, {n['SKIP']} skipped")
     out_dir = os.path.expanduser("~/swarm_checks")
@@ -442,6 +539,7 @@ def main():
     path = os.path.join(out_dir, f"{socket.gethostname()}-{time.strftime('%Y%m%d-%H%M%S')}.json")
     with open(path, "w") as f:
         json.dump({"host": socket.gethostname(), "drone_id": did, "time": time.time(), "args": vars(a),
+                   "stage": "home" if a.home else "swarm",
                    "summary": n, "results": RESULTS}, f, indent=1)
     print(f"report: {path}")
     if n["FAIL"]:

@@ -9,6 +9,16 @@ No flight controller, no props, no flying. Detection (YOLO, Hailo, TensorRT) is 
 Every step ends with a **Check**. Don't move on until it passes. At the end you send me the
 report files and we review them together.
 
+> **Team version of this guide:** the shared doc *Drone computer setup guide: Jetson Orin Nano and
+> Raspberry Pi 5 + AI HAT+* (https://claude.ai/artifact/RXDwdryxgyPB6PajnujKQq) walks through the same
+> procedure step by step for teammates setting up a board at home. It adds:
+> * `check_companion.py --home`: the swarm-network checks are skipped (not failed) away from the swarm router;
+> * `scripts/hw/wifi_add.sh swarm-net`: the board remembers the swarm Wi-Fi alongside the home Wi-Fi;
+> * the AI HAT+ check (Hailo-8 visible on PCIe; no Hailo software needed yet) and `--no-hat`;
+> * `check_companion.py --soak 10`: a 10-minute heat test under full load.
+>
+> Every board uses the username `swarm`.
+
 ---
 
 ## 0. What you need

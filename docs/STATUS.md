@@ -1,6 +1,6 @@
 # Where we are, and what comes next
 
-Updated 2026-12-01. The running log of the hardware phase: read this first when picking the work
+Updated 2026-12-31. The running log of the hardware phase: read this first when picking the work
 back up. The big picture is in [HARDWARE_WALKTHROUGH.md](HARDWARE_WALKTHROUGH.md).
 
 ## Current step: companion setup (the boards)
@@ -10,7 +10,18 @@ Setting up 3× Raspberry Pi 5 and 2× Jetson Orin Nano as the drones' onboard co
 passes, the USB-to-serial adapter loopback passes on every board, and `check_swarm_net.py`
 on the laptop passes twice (boards on the desk, then spread around the house or yard).
 
+**Hardware Test 1** is this step, defined with its pass criteria in the team setup guide
+(https://claude.ai/artifact/RXDwdryxgyPB6PajnujKQq): every board set up identically, swarm logic on
+each CPU, 10-minute heat test, AI HAT+ detected on the Pis, clocks within 50 ms, every board hears
+every other board and the laptop (twice: desk, spread out), adapter loopback.
+
+Two Pis (D1, D2) go to teammates, who set them up at home (`--home` checks); the team lead does
+D3-D5 and the laptop, then runs Part S (all boards on the swarm router).
+
 **Waiting on you:** the report files from `~/swarm_checks/` (each board + the laptop).
+
+New and not yet run on real boards: `wifi_add.sh` (netplan on the Pi, nmcli on the Orin) and the
+`--home`, `--soak`, AI HAT+ checks (tested here with simulated commands only).
 
 ## The ladder
 
