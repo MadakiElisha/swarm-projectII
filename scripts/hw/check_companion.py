@@ -153,7 +153,7 @@ def c_ai_hat():
     rec("system", "AI HAT+ (Hailo-8)", "PASS" if line else "FAIL",
         line.split(": ", 1)[-1] if line else "no Hailo device on PCIe",
         "power off; re-seat the ribbon cable at both ends (contacts the right way, clips closed); "
-        "if still missing add 'dtparam=pciex1' to /boot/firmware/config.txt and reboot (guide step P5)")
+        "if still missing add 'dtparam=pciex1' to /boot/firmware/config.txt and reboot (Pi setup guide, step 5)")
 
 
 def c_identity(env):
@@ -349,7 +349,7 @@ def c_network(env):
     have = [ip for _, ip in ips]
     if HOME:
         rec("network", "connected", "PASS" if ips else "FAIL",
-            ", ".join(f"{i}={a}" for i, a in ips) or "no address", "join a Wi-Fi network (guide step P3 / J5)")
+            ", ".join(f"{i}={a}" for i, a in ips) or "no address", "join a Wi-Fi network (Pi guide step 3, Jetson guide step 5)")
         rc, out = sh(["ping", "-c", "3", "-W", "2", "1.1.1.1"], timeout=10)
         rec("network", "internet", "PASS" if rc == 0 else "WARN", "reachable" if rc == 0 else "not reachable",
             "the install needs internet; the checks after it do not")
